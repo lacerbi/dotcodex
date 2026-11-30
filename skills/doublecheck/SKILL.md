@@ -23,7 +23,7 @@ When the work is in Git:
 
 For non-Git work, inspect the relevant artifacts and available before/after evidence directly.
 
-Treat verification as read-only unless the user or calling workflow explicitly authorizes fixes.
+Treat reviewed files as read-only unless the user or calling workflow explicitly authorizes fixes.
 Normal read-only diagnostics and in-scope test commands are allowed.
 
 ## Require independent strong review
@@ -33,6 +33,11 @@ in the global `AGENTS.md` and matching them to the work's judgment and technical
 their count from the risk, breadth and separable concerns: one may cover a tightly scoped
 substantive change, while two or three may cover broader work. When project instructions, or the
 plan or workflow that invoked this review, name the reviewers, run those.
+
+A reviewer assigned a report file writes only that file, following Agent-authored documents in
+the global `AGENTS.md`; its final reply gives the path, whether the report is complete and a
+short summary. Keep stdout, stderr and any `codex exec -o` file separate from the report. A
+reviewer whose brief asks for its findings in its final reply needs no report file.
 
 Invoking this skill, or a workflow requiring it, authorizes delegation subject to higher-priority
 collaboration constraints: do not ask separately to start reviewers. Inspect the current
@@ -62,7 +67,8 @@ Keep external review independent:
 - Give it the original requirements and raw evidence: relevant files, diffs, test output, logs, or
   traces. Include its exact scope, the finding criteria below, and the report format. Do not lead
   with the implementer's conclusions, suspected defects, or intended verdict.
-- Make the review read-only unless fixes are separately authorized.
+- Keep review inputs unchanged unless fixes are separately authorized; allow writes only to an
+  assigned report, as described above.
 - Give multiple reviewers distinct verification tracks or perspectives instead of duplicating one
   generic prompt. Follow the global one-heavy-compute-agent rule: normally the primary agent runs
   tests or builds, and reviewers are explicitly instructed to use static analysis without heavy

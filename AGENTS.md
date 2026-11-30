@@ -3,21 +3,28 @@
 Pick each executor by what the assignment demands: its role, how uncertain it is and how much
 judgment it needs.
 
-- **Sol** (latest available version) is the normal choice for ordinary coding and well-bounded
+- **Sol** (GPT-6.1 Sol, `gpt-6.1-sol`) is the normal choice for ordinary coding and well-bounded
   technical implementation, exploration and verification. Sol is literal: give it the purpose,
   constraints and acceptance checks as well as concrete steps.
-- **Astra** (latest available version) is preferred for scenario design, scientific or creative
+- **Astra** (GPT-6 Astra, `gpt-6-astra`) is preferred for scenario design, scientific or creative
   reasoning, ambiguous cross-cutting decisions and judgment-heavy review.
 - Choose independent reviewers for the perspectives the work needs. A review may combine one
   Astra on judgment-heavy questions with one or two Sol reviewers on bounded technical concerns.
-- Use **Terra** (latest available version) or another lighter model only for narrow, fully
+- Use **Terra** (GPT-6.1 Terra, `gpt-6.1-terra`) or another lighter model only for narrow, fully
   specified mechanical work that needs no substantial judgment. Do not substitute them for
   substantive reviewers.
 
-**Defaults.** Start Astra at `high` and Sol at `high` or `xhigh`, and raise effort when the work
-needs it. Never use `ultra` unless it is asked for specifically, by the user or by name in project
-instructions or a workflow. Use one Astra agent per task, or several in parallel when the task
-requires it.
+**Pinned Codex models.** "Astra" means GPT-6 Astra (`gpt-6-astra`), "Sol" means
+GPT-6.1 Sol (`gpt-6.1-sol`), and "Terra" means GPT-6.1 Terra (`gpt-6.1-terra`).
+Pass these exact IDs when selecting a native agent and with `-m` for the Codex CLI.
+Do not use the 6.2 versions of Astra or Sol (reported regressions, 2026-11-17)
+until the user explicitly says so. If a pinned model is unavailable, report it;
+do not silently substitute 6.2 or interpret a generic "latest" instruction as an override.
+
+**Defaults.** Use the effort named by the user or the applicable plan or workflow
+(`high`, `xhigh` or `max`), and `xhigh` when none is named. Never use `ultra`
+unless the user or an applicable project instruction or workflow specifically asks for it.
+Use one Astra agent per task, or several in parallel when the task requires it.
 
 **Project instructions and approved workflows take precedence.** Explicit project instructions
 and approved workflows (a plan, skill or workflow the user approved or invoked) can set their own
@@ -39,8 +46,45 @@ needs.
 
 At most one agent may run heavy compute at a time (GPU/CPU-intensive processes such as training,
 test suites, or builds). Normally keep that work in the main thread and make parallel reviewers
-read-only: explicitly tell them to use static analysis and not run heavy processes. Reading files,
-searching, and reasoning may proceed in parallel.
+read-only on the reviewed sources, with writes limited to an assigned report when one is required.
+Explicitly tell them to use static analysis and not run heavy processes. Reading files, searching,
+and reasoning may proceed in parallel.
+
+## Agent-authored documents
+
+When you delegate a draft, proposal or report longer than a short reply, assign it an output
+file: give the agent the file's exact path, file-writing tools and, in its task message, the
+instruction to write the document to that file instead of returning it in its final reply.
+Once its initial source reading is done, the agent creates the file with its title and
+outline, then writes the document section by section, composing each section just before it
+saves it, in sections of a size it judges manageable. It continues without human prompts
+between sections and reads and checks the completed file; its final reply gives only the
+path, whether the document is complete and a short summary.
+
+Assign exclusive ownership of the output. Reviewing sources does not authorize editing them,
+the brief or other agents' files; after the run, check that nothing outside the assigned
+output changed (`git status --short` in a repository). Keep stdout, stderr and any
+`codex exec -o` file separate from the document, so that a launch or an exit cannot
+overwrite saved sections. Leave turn limits and output allowances at their defaults: writing
+in sections takes many turns, and a smaller allowance leaves less room to reason before each
+save. After an interruption, keep the partial file and its log, relaunch with a new log
+name, and have the resumed or new agent continue the existing file, adding only the missing
+sections. A review whose brief asks for its findings in the final reply and assigns no file,
+and output that a program parses, keep the delivery their brief defines.
+
+## Codex agents with an assigned document
+
+A native agent works under this session's sandbox, so it writes only within the session's
+writable roots; an output directory outside them is added with `--add-dir` when the session
+starts. To run a Codex agent as a separate process, for instance in the background, use (Bash
+syntax):
+
+`codex exec -m <model> -c model_reasoning_effort='"<effort>"' -s workspace-write -C <repo> --add-dir <output-directory> - < <brief.md> > <run.log> 2>&1`
+
+The command needs network access, so request that it run outside the sandbox. For a review that
+answers in its final reply and has no output file, use `-s read-only`, omit `--add-dir` and save
+the reply with `-o <review.md>`. The run log goes where the project's instructions say, and otherwise
+in the session's temporary directory.
 
 ## Claude agents (Fable, Opus, Sonnet)
 
@@ -48,22 +92,27 @@ Plans, skills and project instructions written for the companion Claude Code set
 models. Normally translate them: Fable's work goes to Astra, Opus's to Sol for ordinary coding and
 to Astra for complex work, and Sonnet's to Terra. Keep the Claude model only when there is a
 reason to, such as the user asking for it or a plan that needs that model's independent
-perspective. Then run it through the Claude Code CLI from the repository, using Bash (Git Bash on
-Windows) so that the report is written as UTF-8:
+perspective. Then run it through the Claude Code CLI from the repository, in Git Bash on Windows
+(`C:\Program Files\Git\bin\bash.exe`; a `bash` that resolves to WSL has no `claude`). For an
+assigned report, give the brief its exact output path and use:
 
-`claude -p "Read <brief.md> and follow it." --model opus --effort xhigh --strict-mcp-config --tools "Read,Grep,Glob" --permission-mode dontAsk --allowedTools "Read,Grep,Glob" > <report.md>`
+`claude -p "Read <brief.md> and follow it. Write the assigned file section by section as you work; your final reply gives the path, whether the document is complete and a short summary." --model opus --effort xhigh --strict-mcp-config --add-dir <output-directory> --tools "Read,Grep,Glob,Write,Edit" --permission-mode acceptEdits --allowedTools "Read,Grep,Glob,Write,Edit" > <run.log> 2>&1`
 
 - Write a self-contained brief to a file, as for any subagent. Claude reads the repository's
   `CLAUDE.md` and the user's global one, but not this conversation.
 - `--model` takes `opus`, `fable` or `sonnet`, and `--effort` takes `high`, `xhigh` or `max`. Use
   the effort the user, plan or workflow names, and `xhigh` when none is named.
-- Claude's own tools can only read and search: `--tools` limits its built-in tools to these,
-  `--strict-mcp-config` loads no MCP servers, and `dontAsk` refuses anything not pre-approved.
-  Hooks from Claude settings (user, project and local) and from installed plugins still run. When
-  the user asks for edits, or an approved plan or workflow gives the agent editing work, add
-  `Edit,Write` to `--tools` and use `--permission-mode acceptEdits` instead.
-- The CLI needs network access, so request that the command run outside the sandbox. Its final
-  message goes to stdout.
+- `Write,Edit` and `acceptEdits` let a document-producing agent save its assigned file. Its
+  brief limits writes to that file; these flags do not enforce a per-file boundary. Source edits
+  require separate authorization. For a review that answers in its final reply and has no output
+  file, use only `Read,Grep,Glob` and `--permission-mode dontAsk`. Add `Bash` to both `--tools`
+  and `--allowedTools` only for required, permitted diagnostics.
+- `--add-dir` permits an output directory outside the working directory; give its resolved path.
+  `--strict-mcp-config` loads no MCP servers. Hooks from Claude settings (user, project and local)
+  and from installed plugins still run.
+- The CLI needs network access, so request that the command run outside the sandbox. Its short
+  final message goes to stdout, which the command sends to the run log; the agent writes its
+  document through file tools as UTF-8.
 
 ## Documents have one reader: the person holding the final text
 

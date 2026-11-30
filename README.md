@@ -17,6 +17,7 @@ and for questions to the user.
 | [`$audit`](skills/audit/SKILL.md) | Audit files or changes for correctness, quality, integration, and risk without modifying them |
 | [`$decision-board`](skills/decision-board/SKILL.md) | Put decisions on a private hosted board the user answers from desktop or phone; includes the board's Site files |
 | [`$doublecheck`](skills/doublecheck/SKILL.md) | Deeply verify completed or proposed work for completeness, consistency, and regressions |
+| [`$gemini`](skills/gemini/SKILL.md) | Hand a task to a Gemini agent that the user runs in an Antigravity CLI session of their own, and read its report |
 | [`$handoff`](skills/handoff/SKILL.md) | Make work resumable from a clean checkout by preserving context, committing, and pushing |
 | [`$hpc`](skills/hpc/SKILL.md) | Launch and manage jobs through the HPC launcher |
 | [`$plan`](skills/plan/SKILL.md) | Explore a project and create an approval-gated implementation plan |

@@ -82,3 +82,9 @@ and given enough context to stand alone.
 When asking the user to decide something, in the chat or on a decision board, give them what they
 need to answer it: what the thing is, why it needs a decision, and whose idea it is, in the
 project's own terms. Assume they have not read the files, reviews or notes behind the question.
+
+## Gemini agents (Neon)
+
+"Neon" means Gemini 4 Neon. Use a Gemini agent only when the user, or a plan or workflow the user
+approved, explicitly asks for one, and always through the `gemini` skill: the user runs the agent in
+a session of their own, from a brief you write.

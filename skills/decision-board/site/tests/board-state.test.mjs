@@ -61,6 +61,64 @@ test("metadata from storage never contaminates persisted state", () => {
   assert.equal(result.state.revision, undefined);
   assert.equal(result.state.id, undefined);
 });
+const ADVISERS = [{ name: "GPT-6 Astra (high)", answer: "Accept" }];
+const ADVISED = { title: "Test", advisers: "GPT-6 Astra at high; reports in reviews/." };
+const RECORDS = { process_path: "discussion.md", outcome_paths: [] };
+const settle = (s, id, extra = {}) => write(s, "items", id, { ...s.docs["items/" + id], status: "settled", settledRound: 1, decision: "Yes", ...extra });
+const meta2 = (s) => write(s, "board", "meta", { ...s.docs["board/meta"], round: 2 });
+
+test("a point settles on the advisers' agreement only under a hand-over, and not over the user's answer", () => {
+  const s = submitted("discuss");
+  const base = { status: "settled", settledRound: 1, decision: "Yes", settledBy: "advisers", advisers: ADVISERS };
+  assert.throws(() => batch(s, "bad", [settle(s, "point-2", base)]), /submitted acceptance/);
+  assert.equal(batch(s, "ok", [settle(s, "point-2", { ...base, handOver: "words" })]).result.applied, true);
+  assert.throws(() => batch(s, "over", [settle(s, "point-1", { ...base, handOver: "words" })]), /submitted acceptance/);
+  assert.throws(() => batch(s, "prov", [write(s, "items", "point-1", { ...s.docs["items/point-1"], provisional: "Go.", provisionalRound: 2, handOver: "words", advisers: ADVISERS })]), /answered this round/);
+  const fresh = { title: "New", kind: "proposal", order: 30, ...base, handOver: "words" };
+  assert.equal(batch(s, "new", [write(s, "items", "point-3", fresh)]).result.applied, true);
+  const settledOnce = batch(s, "ok", [settle(s, "point-2", { ...base, handOver: "words" })]).state;
+  assert.throws(() => batch(settledOnce, "again", [settle(settledOnce, "point-2", { ...base, handOver: "words", decision: "Changed" })]), /stays as it was settled/);
+});
+test("a board is checked as a whole when it is created", () => {
+  const made = createState(ADVISED, [{ id: "agreed-1", title: "A", status: "settled", settledRound: 1, decision: "Yes", settledBy: "advisers", advisers: ADVISERS, handOver: "words" }]);
+  assert.equal(made.docs["items/agreed-1"].status, "settled");
+  assert.throws(() => createState({ title: "Test" }, [{ id: "bad", title: "B", status: "settled", settledRound: 1, decision: "Yes" }]), /start open/);
+  assert.throws(() => createState(ADVISED, [{ id: "p", title: "P" }]), /every open point/);
+  assert.equal(createState(ADVISED, [{ id: "p", title: "P", advisersNote: "The user skipped the advisers." }]).docs["items/p"].status, "open");
+  assert.throws(() => createState({ title: "Test" }, [{ id: "p", title: "P", advisers: ADVISERS }]), /names no advisers/);
+  assert.throws(() => createState(ADVISED, [{ id: "p", title: "P", advisers: [null] }]), /name and an answer/);
+  assert.throws(() => createState(ADVISED, [{ id: "p", title: "P", advisers: ADVISERS, provisional: "Go." }]), /hand-over/);
+});
+test("a round's advance is checked on the board as the whole batch leaves it", () => {
+  let s = submitted("discuss");
+  const answered = { ...s.docs["items/point-1"], thread: [{ who: "you", round: 1, verdict: "Discuss", text: "A question" }, { who: "codex", round: 1, text: "An answer" }] };
+  s = batch(s, "reply", [write(s, "items", "point-1", answered)]).state;
+  const erase = { ...s.docs["items/point-1"], thread: [] };
+  assert.throws(() => batch(s, "erase", [meta2(s), write(s, "items", "point-1", erase)], RECORDS), /earlier messages/);
+});
+test("a settled point is not reopened, and a discussion keeps its earlier messages", () => {
+  const s = submitted();
+  const done = { ...s.docs["items/point-1"], status: "settled", settledRound: 1, decision: "Yes", thread: [{ who: "you", round: 1, verdict: "Accepted", text: "" }] };
+  const settledOnce = batch(s, "settle", [write(s, "items", "point-1", done)]).state;
+  assert.throws(() => batch(settledOnce, "reopen", [write(settledOnce, "items", "point-1", { ...done, status: "open" })]), /stays settled/);
+  assert.throws(() => batch(settledOnce, "erase", [write(settledOnce, "items", "point-1", { ...done, thread: [] })]), /earlier messages/);
+});
+test("an empty reply is not a disposition", () => {
+  let s = submitted("discuss");
+  const blank = { ...s.docs["items/point-1"], thread: [{ who: "you", round: 1, verdict: "Discuss", text: "A question" }, { who: "codex", round: 1, text: "" }] };
+  s = batch(s, "blank", [write(s, "items", "point-1", blank)]).state;
+  assert.throws(() => batch(s, "advance", [meta2(s)], RECORDS), /settlement or reply/);
+});
+test("while a round is open, each batch leaves the board whole", () => {
+  const s = createState(ADVISED, [{ id: "p", title: "P", advisers: ADVISERS }]);
+  assert.throws(() => batch(s, "bare", [write(s, "items", "q", { title: "Q", kind: "proposal", order: 20 })]), /every open point/);
+  assert.equal(batch(s, "noted", [write(s, "items", "q", { title: "Q", kind: "proposal", order: 20, advisersNote: "Added after the advisers ran." })]).result.applied, true);
+});
+test("provisional values are checked", () => {
+  for (const provisional of [true, {}, ["Go"], 1, ""]) {
+    assert.throws(() => createState(ADVISED, [{ id: "p", title: "P", advisers: ADVISERS, handOver: "words", provisional }]), /as text/);
+  }
+});
 test("general comments are submitted and need a reply", () => {
   let s = save(seed(), "general", "discuss", "General question");
   s = changeState(s, { kind: "lease", holder: "one" }, 1000).state;

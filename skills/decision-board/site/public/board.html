@@ -26,6 +26,8 @@
   --ok-soft: #e0f0e6;
   --changed: #5a40a3;
   --changed-soft: #ece6f9;
+  --advice: #0e6b73;
+  --advice-soft: #def2f3;
   --danger: #b3261e;
   --del-soft: #fbe3e1;
   --f-title: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
@@ -39,6 +41,7 @@
     --call: #f28fbb; --call-soft: #36192a;
     --need: #e3a54e; --need-soft: #2c2312; --ok: #6cc596; --ok-soft: #142a1e;
     --changed: #b39ef2; --changed-soft: #241e37; --danger: #ff8a80; --del-soft: #3b1d1b;
+    --advice: #6fd0d8; --advice-soft: #12282a;
     color-scheme: dark;
   }
 }
@@ -48,6 +51,7 @@
   --call: #f28fbb; --call-soft: #36192a;
   --need: #e3a54e; --need-soft: #2c2312; --ok: #6cc596; --ok-soft: #142a1e;
   --changed: #b39ef2; --changed-soft: #241e37; --danger: #ff8a80; --del-soft: #3b1d1b;
+  --advice: #6fd0d8; --advice-soft: #12282a;
   color-scheme: dark;
 }
 body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55; }
@@ -107,7 +111,8 @@ h1 { font-family: var(--f-title); font-weight: 600; font-size: 30px; line-height
 .tier-call .tier-head h2 { color: var(--call); }
 .tier-count { font-family: var(--f-mono); font-size: 13px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tier-head p { margin: 0; color: var(--muted); font-size: 14px; }
-.group-head { font-family: var(--f-mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-top: 8px; }
+.group-head { font-family: var(--f-mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.group-head .btn { font-family: var(--f-body); font-size: 13px; letter-spacing: 0; text-transform: none; padding: 5px 12px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .card.call { border-color: var(--call); box-shadow: 0 0 0 3px var(--call-soft); }
 .card.settled { background: var(--sunken); gap: 8px; }
@@ -151,6 +156,17 @@ details[open] > summary::before { transform: rotate(90deg); }
 details > .prose, details > ol, .thread > .earlier { margin-top: 8px; }
 .rec { background: var(--accent-soft); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
 .rec .label { color: var(--accent); }
+.advisers { background: var(--advice-soft); border-left: 3px solid var(--advice); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.advisers .label { color: var(--advice); }
+.advisers > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.adv-head { font-weight: 600; }
+.adv-conf { color: var(--muted); font-size: 13px; }
+.adv-foot { font-size: 13px; color: var(--muted); }
+.board-advisers { background: var(--advice-soft); border-left: 3px solid var(--advice); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+.board-advisers .label { color: var(--advice); }
+.provisional { background: var(--need-soft); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.provisional .label { color: var(--need); }
+.mark { margin: 0; font-size: 13px; color: var(--muted); }
 .decision { display: flex; flex-direction: column; gap: 4px; }
 .thread ol { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .msg { border-left: 2px solid var(--line); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 2px; }
@@ -322,7 +338,8 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   // the round can be submitted from another tab, or move on, while a write waits its turn.
   const writable = (r) => ready() && round() === r && !locked();
   const isCall = (it) => it.kind === "call";
-  const openItems = () => (S.items || []).filter((it) => it.status !== "settled");
+  const listedItems = () => S.items || [];
+  const openItems = () => listedItems().filter((it) => it.status !== "settled");
   const settledItems = () => (S.items || []).filter((it) => it.status === "settled");
   function boardTitle() {
     const m = S.meta || {};
@@ -416,6 +433,9 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
         if (!writable(at)) return false;
         if (guard ? !guard() : (!(await roundOpen(at)) || !writable(at))) return false;
         await S.db.doc("responses/" + id).set(body, editToken);
+        // What was written is the answer now, even before the responses subscription delivers it: Submit
+        // reads the answers right after flushing them.
+        S.responses[id] = { ...body };
         if (S.rev[id] === rev) { delete S.dirty[id]; delete S.drafts[id]; }
         S.error = ""; renderBar(); return true;
       })
@@ -423,9 +443,11 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
     chains[id] = p;
     return p;
   }
-  function acceptRemaining() {
+  // Accept every unanswered proposal, or only those of one section.
+  function acceptRemaining(section) {
     if (!editable()) return;
     for (const it of remainingProposals()) {
+      if (section !== undefined && (it.section || "") !== section) continue;
       edit(it.id, acceptAnswer(it));
       queueSave(it.id, 0);
     }
@@ -599,7 +621,8 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
     const m = S.meta || {};
     $("eyebrow").textContent = m.eyebrow || "Decisions";
     $("title").textContent = boardTitle();
-    $("intro").innerHTML = md(m.intro || "");
+    $("intro").innerHTML = md(m.intro || "") + (m.advisers
+      ? `<div class="board-advisers"><span class="label">Advisers</span><div class="prose">${md(m.advisers)}</div></div>` : "");
     const open = openItems();
     const calls = open.filter(isCall).length;
     const answered = open.filter((it) => isAnswered(answerFor(it.id))).length;
@@ -671,7 +694,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
     const tabs = [
       ["open", `Needs you (${openItems().length})`],
       ["settled", `Settled (${settledItems().length})`],
-      ["all", `All (${S.items.length})`],
+      ["all", `All (${listedItems().length})`],
     ];
     if (!S.tab) S.tab = openItems().length ? "open" : "all";
     $("tabs").innerHTML = tabs.map(([k, label]) =>
@@ -696,6 +719,24 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
     const kind = withKind ? `<span class="kind${call ? " call" : ""}">${call ? "Your call" : "Proposal"}</span>` : "";
     return `<span class="meta-left">${kind}<span class="item-id">${esc(it.group || "")}${it.group ? " · " : ""}${esc(it.id)}</span></span>`;
   }
+
+  // What each adviser answered, in a box of its own between the context and the options.
+  const adviserList = (it) => (Array.isArray(it.advisers) ? it.advisers : []).filter((a) => a && typeof a === "object");
+  function advisersHtml(it) {
+    const list = adviserList(it);
+    if (!list.length && !it.advisersNote) return "";
+    const rows = list.map((a) => `<li><span class="adv-head">${esc(a.name)}: ${esc(a.answer)}</span>` +
+      (a.confidence ? ` <span class="adv-conf">(${esc(a.confidence)} confidence)</span>` : "") +
+      (a.note ? `<div class="prose">${md(a.note)}</div>` : "") + `</li>`).join("");
+    const foot = it.advisersNote ? `<div class="adv-foot prose">${md(it.advisersNote)}</div>` : "";
+    return `<section class="advisers"><div class="label">Advisers</div>${rows ? `<ul>${rows}</ul>` : ""}${foot}</section>`;
+  }
+
+  const provisionalHtml = (it) => it.provisional
+    ? `<div class="provisional"><div class="label">Going ahead for now${it.provisionalRound ? " · from round " + esc(it.provisionalRound) : ""}</div>` +
+      `<div class="prose">${md(it.provisional)}</div>` +
+      `<p class="mark">Every adviser and Codex agreed, and you asked for the work to go on with their choice${it.handOver ? ": " + esc(it.handOver) : ""}. Confirm it with your answer below, or say what to change.</p></div>`
+    : "";
 
   function openCardHtml(it) {
     const a = answerFor(it.id);
@@ -729,7 +770,9 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
         <h3>${esc(it.title)}</h3>
       </header>
       ${changed}
+      ${provisionalHtml(it)}
       <div class="prose">${md(it.context)}</div>
+      ${advisersHtml(it)}
       ${detail}
       ${rec}
       ${threadHtml(it)}
@@ -743,22 +786,36 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   }
 
   function settledCardHtml(it) {
+    const agreed = it.settledBy === "advisers";
+    const how = agreed
+      ? `<p class="mark">Settled on the advisers' agreement, under your hand-over${it.handOver ? ": " + esc(it.handOver) : ""}.</p>`
+      : "";
     return `<article class="card settled" data-item="${esc(it.id)}">
       <header class="card-head">
-        <div class="card-meta">${metaLeft(it, false)}<span class="pill ok">Settled${it.settledRound ? " · round " + esc(it.settledRound) : ""}</span></div>
+        <div class="card-meta">${metaLeft(it, false)}<span class="pill ok">Settled${agreed ? " on agreement" : ""}${it.settledRound ? " · round " + esc(it.settledRound) : ""}</span></div>
         <h3>${esc(it.title)}</h3>
       </header>
+      ${how}
       <div class="decision"><div class="label">Decision</div><div class="prose">${md(it.decision || "")}</div></div>
+      ${advisersHtml(it)}
       ${threadHtml(it)}
     </article>`;
   }
 
+  // A section heading offers to accept every unanswered proposal under it, when there are two or more: as for a
+  // section of the cards on which every adviser and Codex agree.
   function cardsHtml(items) {
     let html = "";
     let lastGroup = null;
+    const remaining = new Set(editable() ? remainingProposals().map((x) => x.id) : []);
     for (const it of items) {
       const g = it.section || "";
-      if (g && g !== lastGroup) { html += `<div class="group-head">${esc(g)}</div>`; lastGroup = g; }
+      if (g && g !== lastGroup) {
+        const k = items.filter((x) => (x.section || "") === g && remaining.has(x.id)).length;
+        const btn = k > 1 ? `<button class="btn ghost" data-accept-section="${esc(g)}">Accept all in this section (${k})</button>` : "";
+        html += `<div class="group-head"><span>${esc(g)}</span>${btn}</div>`;
+        lastGroup = g;
+      }
       html += it.status === "settled" ? settledCardHtml(it) : openCardHtml(it);
     }
     return html;
@@ -789,7 +846,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
       }
       if (!html) html = `<p class="empty">Nothing needs you right now.</p>`;
     } else {
-      const items = S.tab === "settled" ? settledItems() : S.items;
+      const items = S.tab === "settled" ? settledItems() : listedItems();
       html = cardsHtml(items) || `<p class="empty">Nothing here yet.</p>`;
     }
     list.innerHTML = html;
@@ -875,6 +932,9 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   });
 
   $("list").addEventListener("click", (e) => {
+    // "Accept all in this section", in a section's heading.
+    const sec = e.target.closest("button[data-accept-section]");
+    if (sec) { if (!sec.disabled) acceptRemaining(sec.dataset.acceptSection); return; }
     const b = e.target.closest("button[data-act]");
     if (!b || b.disabled || !editable()) return;
     const card = b.closest("[data-item]");

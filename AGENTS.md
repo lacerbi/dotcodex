@@ -50,6 +50,16 @@ read-only on the reviewed sources, with writes limited to an assigned report whe
 Explicitly tell them to use static analysis and not run heavy processes. Reading files, searching,
 and reasoning may proceed in parallel.
 
+## Headless Chrome
+
+When you run Chrome headless (for example `chrome --headless=new --screenshot=...`), always pass
+`--user-data-dir=<folder>` with the same folder on every run, such as
+`$env:LOCALAPPDATA\chrome-headless-profile` in PowerShell (`$LOCALAPPDATA/chrome-headless-profile`
+in Bash). Without it, Chrome creates a new profile for each run, downloads the extensions this
+computer adds to every new profile, and leaves the downloaded files in `%TEMP%`. Chrome cannot run
+twice on one profile folder at once, so agents taking screenshots in parallel each need their own
+folder (add `-2`, `-3` to the name).
+
 ## Agent-authored documents
 
 When you delegate a draft, proposal or report longer than a short reply, assign it an output
